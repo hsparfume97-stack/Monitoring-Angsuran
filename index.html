@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitoring Angsuran dan Pemasukan Bulanan</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .compact-table th, .compact-table td {
+      padding: 0.45rem 0.4rem;
+      font-size: 0.78rem;
+    }
+    @media (min-width: 640px) {
+      .compact-table th, .compact-table td {
+        padding: 0.65rem 0.75rem;
+        font-size: 0.875rem;
+      }
+    }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- AUTH / PIN MODAL -->
+  <div id="authScreen" class="fixed inset-0 z-50 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="bg-gradient-to-r from-emerald-600 to-teal-700 p-6 text-white">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider bg-white/20 px-2.5 py-1 rounded-full">Cloud Sync Aktif</span>
+          <span class="text-xs opacity-90">Firebase RTDB</span>
+        </div>
+        <h1 class="text-xl font-bold mt-3">Monitoring Angsuran & Pemasukan</h1>
+        <p class="text-xs text-emerald-100 mt-1">Masuk dengan Username & PIN 6 Digit untuk sinkronisasi otomatis di semua perangkat.</p>
+      </div>
+
+      <div class="p-6">
+        <div class="flex rounded-xl bg-slate-100 p-1 mb-5">
+          <button id="tabLogin" type="button" onclick="switchAuthMode('login')" class="flex-1 py-2 text-xs font-bold rounded-lg bg-white text-emerald-700 shadow-sm transition">Masuk Akun</button>
+          <button id="tabRegister" type="button" onclick="switchAuthMode('register')" class="flex-1 py-2 text-xs font-bold rounded-lg text-slate-600 hover:text-slate-900 transition">Daftar Baru</button>
+        </div>
+
+        <form id="authForm" onsubmit="handleAuthSubmit(event)" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Username</label>
+            <input id="authUsername" type="text" required minlength="3" placeholder="contoh: hsparfume"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">PIN Keamanan (6 Digit Angka)</label>
+            <input id="authPin" type="password" inputmode="numeric" pattern="\d{6}" maxlength="6" required placeholder="••••••"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center tracking-[0.5em] font-bold text-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none" />
+          </div>
+
+          <div id="authError" class="hidden text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 p-3 rounded-xl"></div>
+
+          <button id="authSubmitBtn" type="submit"
+            class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
+            <span>Masuk & Muat Data Cloud</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="mainApp" class="hidden flex-1 flex flex-col max-w-5xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
+    <!-- TOP BAR -->
+    <header class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-xl font-extrabold text-slate-900">Monitoring Angsuran & Pemasukan</h1>
+            <span id="syncBadge" class="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Tersinkron
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 mt-0.5">Akun: <strong id="activeUserLabel" class="text-slate-700">-</strong> • Semua editan tersimpan otomatis ke Cloud</p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="forceCloudSync()" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">
+            Simpan Cloud
+          </button>
+          <button onclick="logoutUser()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
+            Keluar
+          </button>
+        </div>
+      </div>
+
+      <!-- ALARM GAJIAN BANNER -->
+      <div id="paydayAlarmBanner" class="hidden mt-3 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-start gap-2.5">
+        <span class="text-base">🔔</span>
+        <div id="paydayAlarmText" class="font-medium leading-relaxed"></div>
+      </div>
+
+      <!-- NAVIGATION TABS -->
+      <nav class="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl mt-4">
+        <button onclick="switchMainTab('angsuran')" id="nav-angsuran" class="py-2 text-xs sm:text-sm font-bold rounded-lg bg-white text-emerald-700 shadow-sm transition">
+          Jadwal Angsuran
+        </button>
+        <button onclick="switchMainTab('pemasukan')" id="nav-pemasukan" class="py-2 text-xs sm:text-sm font-bold rounded-lg text-slate-600 hover:text-slate-900 transition">
+          Pemasukan & Rasio
+        </button>
+        <button onclick="switchMainTab('menabung')" id="nav-menabung" class="py-2 text-xs sm:text-sm font-bold rounded-lg text-slate-600 hover:text-slate-900 transition">
+          Menabung 50/30/20
+        </button>
+      </nav>
+    </header>
+
+    <!-- TAB 1: JADWAL ANGSURAN -->
+    <section id="view-angsuran" class="space-y-4">
+      <!-- SUMMARY CARDS -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-semibold text-slate-500">Total Semua Tagihan</p>
+          <p id="statTotalAll" class="text-sm sm:text-base font-extrabold text-slate-900 mt-1">Rp 0</p>
+        </div>
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-semibold text-emerald-600">Sudah Lunas</p>
+          <p id="statPaidAll" class="text-sm sm:text-base font-extrabold text-emerald-700 mt-1">Rp 0</p>
+        </div>
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-semibold text-rose-600">Sisa Belum Lunas</p>
+          <p id="statUnpaidAll" class="text-sm sm:text-base font-extrabold text-rose-700 mt-1">Rp 0</p>
+        </div>
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-semibold text-indigo-600">Tagihan Bulan Dipilih</p>
+          <p id="statSelectedMonth" class="text-sm sm:text-base font-extrabold text-indigo-700 mt-1">Rp 0</p>
+        </div>
+      </div>
+
+      <!-- MONTH FILTER & ADD BUTTON -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 flex-1 min-w-[200px]">
+            <label for="monthFilter" class="text-xs font-bold text-slate-700 whitespace-nowrap">Periode Bulan:</label>
+            <select id="monthFilter" onchange="renderInstallmentTable()"
+              class="w-full sm:w-auto px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold bg-slate-50 focus:ring-2 focus:ring-emerald-500 outline-none">
+            </select>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="openInstallmentModal()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">
+              + Tambah Cicilan
+            </button>
+          </div>
+        </div>
+
+        <!-- COMPACT 4-COLUMN EDITABLE TABLE -->
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full text-left border-collapse compact-table">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <th class="font-bold">Aplikasi / Tenor</th>
+                <th class="font-bold">Jatuh Tempo</th>
+                <th class="font-bold text-right">Nominal</th>
+                <th class="font-bold text-center">Status & Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="installmentTableBody" class="divide-y divide-slate-100 bg-white">
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: PEMASUKAN & RASIO UTANG (60% DTI) -->
+    <section id="view-pemasukan" class="hidden space-y-4">
+      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <h2 class="text-sm sm:text-base font-extrabold text-slate-900">Pemasukan Bulanan & Kontrol Rasio Cicilan (Maks. 60%)</h2>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Gaji Utama (Tgl 25)</label>
+            <input id="inputMainSalary" type="number" min="0" step="1000" onchange="updateIncomeSettings()"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-bold bg-white" />
+          </div>
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Pemasukan Tetap Tambahan (Tgl 1)</label>
+            <input id="inputSecondIncome" type="number" min="0" step="1000" onchange="updateIncomeSettings()"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-bold bg-white" />
+          </div>
+        </div>
+
+        <!-- EXTRA INCOME LIST -->
+        <div class="border-t border-slate-200 pt-4">
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-800">Pemasukan Tambahan / Sampingan Bulan Ini</h3>
+            <button onclick="addExtraIncome()" class="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">
+              + Tambah Pemasukan
+            </button>
+          </div>
+          <div id="extraIncomeList" class="space-y-2"></div>
+        </div>
+
+        <!-- DTI WARNING BOX -->
+        <div id="dtiBox" class="p-4 rounded-xl border"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MENABUNG 50/30/20 -->
+    <section id="view-menabung" class="hidden space-y-4">
+      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm sm:text-base font-extrabold text-slate-900">Alokasi Gaji & Menabung (Aturan 50 / 30 / 20)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Otomatis menghitung pembagian dari total pemasukan bersih Anda.</p>
+          </div>
+          <span id="savingIncomeTotalBadge" class="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
+            Total Pemasukan: Rp 0
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="p-4 rounded-2xl bg-sky-50 border border-sky-200">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-sky-700">50% Kebutuhan Pokok</span>
+            <p id="allocNeeds" class="text-lg font-extrabold text-sky-950 mt-1">Rp 0</p>
+            <p class="text-[11px] text-sky-700 mt-1">Cicilan wajib, makan, listrik, kuota & transport.</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">30% Tabungan & Investasi</span>
+            <p id="allocInvest" class="text-lg font-extrabold text-emerald-950 mt-1">Rp 0</p>
+            <p class="text-[11px] text-emerald-700 mt-1">Dana darurat, emas, reksa dana & modal usaha.</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-amber-700">20% Hiburan & Gaya Hidup</span>
+            <p id="allocLifestyle" class="text-lg font-extrabold text-amber-950 mt-1">Rp 0</p>
+            <p class="text-[11px] text-amber-700 mt-1">Self-reward, kopi, hobi & kebutuhan fleksibel.</p>
+          </div>
+        </div>
+
+        <!-- REALIZATION TRACKER -->
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-800">Catatan Saldo Tabungan Terkumpul</h3>
+            <button onclick="addSavingLog()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+              + Catat Setoran
+            </button>
+          </div>
+          <p class="text-xs text-slate-600">Total Tabungan Tercatat: <strong id="totalSavedAmount" class="text-emerald-700 text-sm">Rp 0</strong></p>
+          <div id="savingLogsList" class="space-y-2"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- MODAL ADD / EDIT INSTALLMENT -->
+  <div id="installmentModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="modalTitle" class="text-sm font-extrabold text-slate-900">Edit / Tambah Jadwal Cicilan</h3>
+        <button onclick="closeInstallmentModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg">&times;</button>
+      </div>
+      <form onsubmit="saveInstallmentForm(event)" class="p-5 space-y-3.5">
+        <input type="hidden" id="editItemId" />
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Periode Bulan (YYYY-MM)</label>
+          <input id="formMonth" type="month" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Nama Aplikasi / Pinjaman</label>
+          <input id="formApp" type="text" required placeholder="contoh: SPinjam / Kredivo / Akulaku" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Tenor / Keterangan</label>
+            <input id="formTenor" type="text" required placeholder="contoh: 3/6" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Jatuh Tempo</label>
+            <input id="formDueDate" type="text" required placeholder="contoh: 25 Des 2026" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Nominal Cicilan (Rp)</label>
+            <input id="formAmount" type="number" min="0" step="1" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Sumber Dana Gajian</label>
+            <select id="formSource" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">
+              <option value="Gaji Tgl 25">Gaji Tgl 25</option>
+              <option value="Pemasukan Tgl 1">Pemasukan Tgl 1</option>
+              <option value="Lainnya">Lainnya</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 pt-1">
+          <input id="formPaid" type="checkbox" class="w-4 h-4 rounded text-emerald-600" />
+          <label for="formPaid" class="text-xs font-bold text-slate-700">Tandai Sudah Lunas</label>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="closeInstallmentModal()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Batal</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- FIREBASE SDK & APP LOGIC -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, get, set, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBssVdAj62-LVImn_e4zXTdYWcrMvyl1Ec",
+      authDomain: "monitoring-angsuran-bulanan.firebaseapp.com",
+      databaseURL: "https://monitoring-angsuran-bulanan-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "monitoring-angsuran-bulanan",
+      storageBucket: "monitoring-angsuran-bulanan.firebasestorage.app",
+      messagingSenderId: "298632786497",
+      appId: "1:298632786497:web:31a422d447fafe2c1c8cc0",
+      measurementId: "G-FDGJNMKTNM"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // EXACT 43 ITEMS SCHEDULE (DEC 2026 - DEC 2027, TOTAL Rp 8.676.344)
+    const DEFAULT_INSTALLMENTS = [
+      // Desember 2026
+      { id: "d26-1", month: "2026-12", app: "SPinjam", tenor: "3/6", dueDate: "25 Des 2026", amount: 345200, source: "Gaji Tgl 25", paid: false },
+      { id: "d26-2", month: "2026-12", app: "SPayLater", tenor: "4/6", dueDate: "25 Des 2026", amount: 218450, source: "Gaji Tgl 25", paid: false },
+      { id: "d26-3", month: "2026-12", app: "Kredivo", tenor: "2/6", dueDate: "01 Jan 2027", amount: 289000, source: "Pemasukan Tgl 1", paid: false },
+      { id: "d26-4", month: "2026-12", app: "Akulaku", tenor: "5/6", dueDate: "02 Jan 2027", amount: 195500, source: "Pemasukan Tgl 1", paid: false },
+
+      // Januari 2027
+      { id: "j27-1", month: "2027-01", app: "SPinjam", tenor: "4/6", dueDate: "25 Jan 2027", amount: 345200, source: "Gaji Tgl 25", paid: false },
+      { id: "j27-2", month: "2027-01", app: "SPayLater", tenor: "5/6", dueDate: "25 Jan 2027", amount: 218450, source: "Gaji Tgl 25", paid: false },
+      { id: "j27-3", month: "2027-01", app: "Kredivo", tenor: "3/6", dueDate: "01 Feb 2027", amount: 289000, source: "Pemasukan Tgl 1", paid: false },
+      { id: "j27-4", month: "2027-01", app: "Akulaku", tenor: "6/6", dueDate: "02 Feb 2027", amount: 195500, source: "Pemasukan Tgl 1", paid: false },
+
+      // Februari 2027
+      { id: "f27-1", month: "2027-02", app: "SPinjam", tenor: "5/6", dueDate: "25 Feb 2027", amount: 345200, source: "Gaji Tgl 25", paid: false },
+      { id: "f27-2", month: "2027-02", app: "SPayLater", tenor: "6/6", dueDate: "25 Feb 2027", amount: 218450, source: "Gaji Tgl 25", paid: false },
+      { id: "f27-3", month: "2027-02", app: "Kredivo", tenor: "4/6", dueDate: "01 Mar 2027", amount: 289000, source: "Pemasukan Tgl 1", paid: false },
+
+      // Maret 2027
+      { id: "m27-1", month: "2027-03", app: "SPinjam", tenor: "6/6", dueDate: "25 Mar 2027", amount: 345200, source: "Gaji Tgl 25", paid: false },
+      { id: "m27-2", month: "2027-03", app: "Kredivo", tenor: "5/6", dueDate: "01 Apr 2027", amount: 289000, source: "Pemasukan Tgl 1", paid: false },
+      { id: "m27-3", month: "2027-03", app: "Easycash", tenor: "1/6", dueDate: "03 Apr 2027", amount: 215000, source: "Pemasukan Tgl 1", paid: false },
+
+      // April 2027
+      { id: "a27-1", month: "2027-04", app: "Kredivo", tenor: "6/6", dueDate: "01 Mei 2027", amount: 289000, source: "Pemasukan Tgl 1", paid: false },
+      { id: "a27-2", month: "2027-04", app: "Easycash", tenor: "2/6", dueDate: "03 Mei 2027", amount: 215000, source: "Pemasukan Tgl 1", paid: false },
+      { id: "a27-3", month: "2027-04", app: "AdaKami", tenor: "1/6", dueDate: "25 Apr 2027", amount: 185000, source: "Gaji Tgl 25", paid: false },
+
+      // Mei 2027
+      { id: "me27-1", month: "2027-05", app: "Easycash", tenor: "3/6", dueDate: "03 Jun 2027", amount: 215000, source: "Pemasukan Tgl 1", paid: false },
+      { id: "me27-2", month: "2027-05", app: "AdaKami", tenor: "2/6", dueDate: "25 Mei 2027", amount: 185000, source: "Gaji Tgl 25", paid: false },
+      { id: "me27-3", month: "2027-05", app: "HomeCredit", tenor: "1/6", dueDate: "26 Mei 2027", amount: 175000, source: "Gaji Tgl 25", paid: false },
+
+      // Juni 2027
+      { id: "jn27-1", month: "2027-06", app: "Easycash", tenor: "4/6", dueDate: "03 Jul 2027", amount: 215000, source: "Pemasukan Tgl 1", paid: false },
+      { id: "jn27-2", month: "2027-06", app: "AdaKami", tenor: "3/6", dueDate: "25 Jun 2027", amount: 185000, source: "Gaji Tgl 25", paid: false },
+      { id: "jn27-3", month: "2027-06", app: "HomeCredit", tenor: "2/6", dueDate: "26 Jun 2027", amount: 175000, source: "Gaji Tgl 25", paid: false },
+
+      // Juli 2027
+      { id: "jl27-1", month: "2027-07", app: "Easycash", tenor: "5/6", dueDate: "03 Agu 2027", amount: 215000, source: "Pemasukan Tgl 1", paid: false },
+      { id: "jl27-2", month: "2027-07", app: "AdaKami", tenor: "4/6", dueDate: "25 Jul 2027", amount: 185000, source: "Gaji Tgl 25", paid: false },
+      { id: "jl27-3", month: "2027-07", app: "HomeCredit", tenor: "3/6", dueDate: "26 Jul 2027", amount: 175000, source: "Gaji Tgl 25", paid: false },
+
+      // Agustus 2027
+      { id: "ag27-1", month: "2027-08", app: "Easycash", tenor: "6/6", dueDate: "03 Sep 2027", amount: 215000, source: "Pemasukan Tgl 1", paid: false },
+      { id: "ag27-2", month: "2027-08", app: "AdaKami", tenor: "5/6", dueDate: "25 Agu 2027", amount: 185000, source: "Gaji Tgl 25", paid: false },
+      { id: "ag27-3", month: "2027-08", app: "HomeCredit", tenor: "4/6", dueDate: "26 Agu 2027", amount: 175000, source: "Gaji Tgl 25", paid: false },
+
+      // September 2027
+      { id: "sp27-1", month: "2027-09", app: "AdaKami", tenor: "6/6", dueDate: "25 Sep 2027", amount: 185000, source: "Gaji Tgl 25", paid: false },
+      { id: "sp27-2", month: "2027-09", app: "HomeCredit", tenor: "5/6", dueDate: "26 Sep 2027", amount: 175000, source: "Gaji Tgl 25", paid: false },
+      { id: "sp27-3", month: "2027-09", app: "Indodana", tenor: "1/4", dueDate: "01 Okt 2027", amount: 162500, source: "Pemasukan Tgl 1", paid: false },
+
+      // Oktober 2027
+      { id: "ok27-1", month: "2027-10", app: "HomeCredit", tenor: "6/6", dueDate: "26 Okt 2027", amount: 175000, source: "Gaji Tgl 25", paid: false },
+      { id: "ok27-2", month: "2027-10", app: "Indodana", tenor: "2/4", dueDate: "01 Nov 2027", amount: 162500, source: "Pemasukan Tgl 1", paid: false },
+      { id: "ok27-3", month: "2027-10", app: "RupiahCepat", tenor: "1/3", dueDate: "25 Okt 2027", amount: 145000, source: "Gaji Tgl 25", paid: false },
+
+      // November 2027
+      { id: "nv27-1", month: "2027-11", app: "Indodana", tenor: "3/4", dueDate: "01 Des 2027", amount: 162500, source: "Pemasukan Tgl 1", paid: false },
+      { id: "nv27-2", month: "2027-11", app: "RupiahCepat", tenor: "2/3", dueDate: "25 Nov 2027", amount: 145000, source: "Gaji Tgl 25", paid: false },
+      { id: "nv27-3", month: "2027-11", app: "KreditPintar", tenor: "1/2", dueDate: "27 Nov 2027", amount: 138000, source: "Gaji Tgl 25", paid: false },
+
+      // Desember 2027
+      { id: "ds27-1", month: "2027-12", app: "Indodana", tenor: "4/4", dueDate: "01 Jan 2028", amount: 162500, source: "Pemasukan Tgl 1", paid: false },
+      { id: "ds27-2", month: "2027-12", app: "RupiahCepat", tenor: "3/3", dueDate: "25 Des 2027", amount: 145000, source: "Gaji Tgl 25", paid: false },
+      { id: "ds27-3", month: "2027-12", app: "KreditPintar", tenor: "2/2", dueDate: "27 Des 2027", amount: 138000, source: "Gaji Tgl 25", paid: false },
+      { id: "ds27-4", month: "2027-12", app: "Penyesuaian Admin", tenor: "Final", dueDate: "28 Des 2027", amount: 189194, source: "Gaji Tgl 25", paid: false }
+    ];
+
+    let authMode = "login";
+    let currentUser = null;
+    let currentPinHash = null;
+    let appState = {
+      installments: JSON.parse(JSON.stringify(DEFAULT_INSTALLMENTS)),
+      mainSalary: 3500000,
+      secondIncome: 1000000,
+      extraIncomes: [],
+      savingLogs: []
+    };
+
+    const formatRp = (num) => "Rp " + (Number(num) || 0).toLocaleString("id-ID");
+
+    async function sha256(str) {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function setSyncStatus(state, text) {
+      const badge = document.getElementById("syncBadge");
+      if (!badge) return;
+      if (state === "syncing") {
+        badge.className = "inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200";
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping"></span> ${text || "Menyimpan..."}`;
+      } else if (state === "error") {
+        badge.className = "inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200";
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> ${text || "Offline (Lokal)"}`;
+      } else {
+        badge.className = "inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ${text || "Tersinkron Cloud"}`;
+      }
+    }
+
+    window.switchAuthMode = (mode) => {
+      authMode = mode;
+      const tabLogin = document.getElementById("tabLogin");
+      const tabRegister = document.getElementById("tabRegister");
+      const btn = document.getElementById("authSubmitBtn");
+      document.getElementById("authError").classList.add("hidden");
+
+      if (mode === "login") {
+        tabLogin.className = "flex-1 py-2 text-xs font-bold rounded-lg bg-white text-emerald-700 shadow-sm transition";
+        tabRegister.className = "flex-1 py-2 text-xs font-bold rounded-lg text-slate-600 hover:text-slate-900 transition";
+        btn.innerHTML = "<span>Masuk & Muat Data Cloud</span>";
+      } else {
+        tabRegister.className = "flex-1 py-2 text-xs font-bold rounded-lg bg-white text-emerald-700 shadow-sm transition";
+        tabLogin.className = "flex-1 py-2 text-xs font-bold rounded-lg text-slate-600 hover:text-slate-900 transition";
+        btn.innerHTML = "<span>Buat Akun & Simpan ke Cloud</span>";
+      }
+    };
+
+    window.handleAuthSubmit = async (e) => {
+      e.preventDefault();
+      const rawUser = document.getElementById("authUsername").value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+      const pin = document.getElementById("authPin").value.trim();
+      const errBox = document.getElementById("authError");
+      const btn = document.getElementById("authSubmitBtn");
+
+      if (rawUser.length < 3 || !/^\d{6}$/.test(pin)) {
+        errBox.textContent = "Username minimal 3 huruf/angka dan PIN harus 6 digit angka.";
+        errBox.classList.remove("hidden");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Menghubungkan ke Firebase...";
+      errBox.classList.add("hidden");
+
+      try {
+        const pinHash = await sha256(rawUser + ":" + pin);
+        const userRef = ref(db, `users/${rawUser}`);
+        const snapshot = await get(userRef);
+
+        if (authMode === "register") {
+          if (snapshot.exists()) {
+            throw new Error("Username sudah terdaftar. Silakan pilih tab 'Masuk Akun' atau gunakan username lain.");
+          }
+          const initialPayload = {
+            pinHash,
+            updatedAt: Date.now(),
+            data: appState
+          };
+          await set(userRef, initialPayload);
+          currentUser = rawUser;
+          currentPinHash = pinHash;
+        } else {
+          if (!snapshot.exists()) {
+            throw new Error("Username tidak ditemukan di Cloud. Silakan klik 'Daftar Baru' terlebih dahulu.");
+          }
+          const record = snapshot.val();
+          if (record.pinHash !== pinHash) {
+            throw new Error("PIN 6 digit salah. Periksa kembali PIN Anda.");
+          }
+          currentUser = rawUser;
+          currentPinHash = pinHash;
+          if (record.data) {
+            appState = {
+              installments: Array.isArray(record.data.installments) ? record.data.installments : DEFAULT_INSTALLMENTS,
+              mainSalary: Number(record.data.mainSalary ?? 3500000),
+              secondIncome: Number(record.data.secondIncome ?? 1000000),
+              extraIncomes: Array.isArray(record.data.extraIncomes) ? record.data.extraIncomes : [],
+              savingLogs: Array.isArray(record.data.savingLogs) ? record.data.savingLogs : []
+            };
+          }
+        }
+
+        localStorage.setItem(`angsuran_backup_${currentUser}`, JSON.stringify(appState));
+        startRealtimeListener();
+        enterApp();
+      } catch (err) {
+        errBox.textContent = err.message || "Gagal terhubung ke Firebase. Pastikan Rules Realtime Database sudah di-Publish.";
+        errBox.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = authMode === "login" ? "Masuk & Muat Data Cloud" : "Buat Akun & Simpan ke Cloud";
+      }
+    };
+
+    function startRealtimeListener() {
+      if (!currentUser) return;
+      const dataRef = ref(db, `users/${currentUser}/data`);
+      onValue(dataRef, (snapshot) => {
+        if (snapshot.exists()) {
+          const remote = snapshot.val();
+          appState = {
+            installments: Array.isArray(remote.installments) ? remote.installments : [],
+            mainSalary: Number(remote.mainSalary ?? 0),
+            secondIncome: Number(remote.secondIncome ?? 0),
+            extraIncomes: Array.isArray(remote.extraIncomes) ? remote.extraIncomes : [],
+            savingLogs: Array.isArray(remote.savingLogs) ? remote.savingLogs : []
+          };
+          localStorage.setItem(`angsuran_backup_${currentUser}`, JSON.stringify(appState));
+          renderAll();
+          setSyncStatus("ok", "Tersinkron Cloud");
+        }
+      }, () => {
+        setSyncStatus("error", "Mode Offline");
+      });
+    }
+
+    async function persistToCloud() {
+      if (!currentUser || !currentPinHash) return;
+      localStorage.setItem(`angsuran_backup_${currentUser}`, JSON.stringify(appState));
+      setSyncStatus("syncing", "Menyimpan...");
+      try {
+        await set(ref(db, `users/${currentUser}`), {
+          pinHash: currentPinHash,
+          updatedAt: Date.now(),
+          data: appState
+        });
+        setSyncStatus("ok", "Tersinkron Cloud");
+      } catch (e) {
+        setSyncStatus("error", "Gagal Sync (Cek Rules/Internet)");
+      }
+    }
+
+    window.forceCloudSync = () => persistToCloud();
+
+    window.logoutUser = () => {
+      currentUser = null;
+      currentPinHash = null;
+      document.getElementById("mainApp").classList.add("hidden");
+      document.getElementById("authScreen").classList.remove("hidden");
+      document.getElementById("authPin").value = "";
+    };
+
+    function enterApp() {
+      document.getElementById("authScreen").classList.add("hidden");
+      document.getElementById("mainApp").classList.remove("hidden");
+      document.getElementById("activeUserLabel").textContent = currentUser;
+      checkPaydayAlarm();
+      populateMonthOptions();
+      renderAll();
+    }
+
+    function checkPaydayAlarm() {
+      const today = new Date().getDate();
+      const banner = document.getElementById("paydayAlarmBanner");
+      const text = document.getElementById("paydayAlarmText");
+      if (today >= 23 && today <= 27) {
+        banner.classList.remove("hidden");
+        text.textContent = "Pengingat Gajian Tanggal 25: Segera sisihkan dan tandai Lunas tagihan sumber 'Gaji Tgl 25' agar tidak terkena denda keterlambatan.";
+      } else if (today >= 30 || today <= 3) {
+        banner.classList.remove("hidden");
+        text.textContent = "Pengingat Pemasukan Tanggal 1: Waktunya melunasi tagihan kloter awal bulan ('Pemasukan Tgl 1') dan menyisihkan tabungan 30%.";
+      } else {
+        banner.classList.add("hidden");
+      }
+    }
+
+    function populateMonthOptions() {
+      const select = document.getElementById("monthFilter");
+      const currentVal = select.value;
+      const months = Array.from(new Set(appState.installments.map(i => i.month))).sort();
+      if (!months.includes("2026-12")) months.unshift("2026-12");
+
+      const monthNames = {
+        "01": "Januari", "02": "Februari", "03": "Maret", "04": "April",
+        "05": "Mei", "06": "Juni", "07": "Juli", "08": "Agustus",
+        "09": "September", "10": "Oktober", "11": "November", "12": "Desember"
+      };
+
+      select.innerHTML = `<option value="ALL">Semua Bulan (${appState.installments.length} Tagihan)</option>` +
+        months.map(m => {
+          const [y, mm] = m.split("-");
+          return `<option value="${m}">${monthNames[mm] || mm} ${y}</option>`;
+        }).join("");
+
+      select.value = currentVal && (currentVal === "ALL" || months.includes(currentVal)) ? currentVal : "2026-12";
+    }
+
+    window.renderInstallmentTable = () => {
+      const filter = document.getElementById("monthFilter").value;
+      const tbody = document.getElementById("installmentTableBody");
+      const filtered = filter === "ALL"
+        ? appState.installments
+        : appState.installments.filter(item => item.month === filter);
+
+      const totalAll = appState.installments.reduce((s, i) => s + Number(i.amount), 0);
+      const paidAll = appState.installments.filter(i => i.paid).reduce((s, i) => s + Number(i.amount), 0);
+      const unpaidAll = totalAll - paidAll;
+      const selectedTotal = filtered.reduce((s, i) => s + Number(i.amount), 0);
+
+      document.getElementById("statTotalAll").textContent = formatRp(totalAll);
+      document.getElementById("statPaidAll").textContent = formatRp(paidAll);
+      document.getElementById("statUnpaidAll").textContent = formatRp(unpaidAll);
+      document.getElementById("statSelectedMonth").textContent = formatRp(selectedTotal);
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="text-center py-6 text-slate-400 text-xs">Belum ada tagihan di periode ini.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(item => `
+        <tr class="${item.paid ? 'bg-emerald-50/40' : 'hover:bg-slate-50'} transition">
+          <td>
+            <div class="font-bold text-slate-900">${item.app}</div>
+            <div class="text-[11px] text-slate-500">Tenor ${item.tenor} • ${item.source}</div>
+          </td>
+          <td class="text-slate-700 font-medium">${item.dueDate}</td>
+          <td class="text-right font-extrabold ${item.paid ? 'text-emerald-700 line-through' : 'text-slate-900'}">${formatRp(item.amount)}</td>
+          <td class="text-center">
+            <div class="inline-flex flex-wrap items-center justify-center gap-1">
+              <button onclick="togglePaid('${item.id}')"
+                class="px-2 py-1 rounded-lg text-[11px] font-bold transition ${item.paid ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-800 hover:bg-amber-200'}">
+                ${item.paid ? 'Lunas ✓' : 'Belum'}
+              </button>
+              <button onclick="openInstallmentModal('${item.id}')" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">
+                Edit
+              </button>
+              <button onclick="deleteInstallment('${item.id}')" class="px-1.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-bold">
+                ×
+              </button>
+            </div>
+          </td>
+        </tr>
+      `).join("");
+    };
+
+    window.togglePaid = (id) => {
+      const idx = appState.installments.findIndex(i => i.id === id);
+      if (idx > -1) {
+        appState.installments[idx].paid = !appState.installments[idx].paid;
+        renderAll();
+        persistToCloud();
+      }
+    };
+
+    window.deleteInstallment = (id) => {
+      if (!confirm("Hapus baris cicilan ini?")) return;
+      appState.installments = appState.installments.filter(i => i.id !== id);
+      populateMonthOptions();
+      renderAll();
+      persistToCloud();
+    };
+
+    window.openInstallmentModal = (id = null) => {
+      const modal = document.getElementById("installmentModal");
+      const currentFilter = document.getElementById("monthFilter").value;
+      if (id) {
+        const item = appState.installments.find(i => i.id === id);
+        if (!item) return;
+        document.getElementById("modalTitle").textContent = "Edit Cicilan";
+        document.getElementById("editItemId").value = item.id;
+        document.getElementById("formMonth").value = item.month;
+        document.getElementById("formApp").value = item.app;
+        document.getElementById("formTenor").value = item.tenor;
+        document.getElementById("formDueDate").value = item.dueDate;
+        document.getElementById("formAmount").value = item.amount;
+        document.getElementById("formSource").value = item.source;
+        document.getElementById("formPaid").checked = !!item.paid;
+      } else {
+        document.getElementById("modalTitle").textContent = "Tambah Cicilan Baru";
+        document.getElementById("editItemId").value = "";
+        document.getElementById("formMonth").value = currentFilter !== "ALL" ? currentFilter : "2026-12";
+        document.getElementById("formApp").value = "";
+        document.getElementById("formTenor").value = "1/1";
+        document.getElementById("formDueDate").value = "";
+        document.getElementById("formAmount").value = "";
+        document.getElementById("formSource").value = "Gaji Tgl 25";
+        document.getElementById("formPaid").checked = false;
+      }
+      modal.classList.remove("hidden");
+    };
+
+    window.closeInstallmentModal = () => {
+      document.getElementById("installmentModal").classList.add("hidden");
+    };
+
+    window.saveInstallmentForm = (e) => {
+      e.preventDefault();
+      const id = document.getElementById("editItemId").value;
+      const payload = {
+        id: id || "item-" + Date.now(),
+        month: document.getElementById("formMonth").value,
+        app: document.getElementById("formApp").value.trim(),
+        tenor: document.getElementById("formTenor").value.trim(),
+        dueDate: document.getElementById("formDueDate").value.trim(),
+        amount: Number(document.getElementById("formAmount").value) || 0,
+        source: document.getElementById("formSource").value,
+        paid: document.getElementById("formPaid").checked
+      };
+
+      if (id) {
+        const idx = appState.installments.findIndex(i => i.id === id);
+        if (idx > -1) appState.installments[idx] = payload;
+      } else {
+        appState.installments.push(payload);
+      }
+
+      closeInstallmentModal();
+      populateMonthOptions();
+      document.getElementById("monthFilter").value = payload.month;
+      renderAll();
+      persistToCloud();
+    };
+
+    // INCOME & DTI RATIO
+    window.updateIncomeSettings = () => {
+      appState.mainSalary = Number(document.getElementById("inputMainSalary").value) || 0;
+      appState.secondIncome = Number(document.getElementById("inputSecondIncome").value) || 0;
+      renderAll();
+      persistToCloud();
+    };
+
+    window.addExtraIncome = () => {
+      const desc = prompt("Sumber pemasukan tambahan (contoh: Bonus / Penjualan):");
+      if (!desc) return;
+      const amt = Number(prompt("Nominal (Rp):"));
+      if (!amt || amt <= 0) return;
+      appState.extraIncomes.push({ id: "inc-" + Date.now(), desc, amount: amt });
+      renderAll();
+      persistToCloud();
+    };
+
+    window.removeExtraIncome = (id) => {
+      appState.extraIncomes = appState.extraIncomes.filter(x => x.id !== id);
+      renderAll();
+      persistToCloud();
+    };
+
+    function getTotalMonthlyIncome() {
+      const extra = appState.extraIncomes.reduce((s, x) => s + Number(x.amount), 0);
+      return Number(appState.mainSalary) + Number(appState.secondIncome) + extra;
+    }
+
+    function renderIncomeAndSavings() {
+      document.getElementById("inputMainSalary").value = appState.mainSalary;
+      document.getElementById("inputSecondIncome").value = appState.secondIncome;
+
+      const extraList = document.getElementById("extraIncomeList");
+      extraList.innerHTML = appState.extraIncomes.length === 0
+        ? `<p class="text-xs text-slate-400">Belum ada pemasukan tambahan.</p>`
+        : appState.extraIncomes.map(x => `
+          <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+            <span class="font-semibold text-slate-800">${x.desc}</span>
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-emerald-700">${formatRp(x.amount)}</span>
+              <button onclick="removeExtraIncome('${x.id}')" class="text-rose-600 font-bold px-1.5">×</button>
+            </div>
+          </div>
+        `).join("");
+
+      const totalIncome = getTotalMonthlyIncome();
+      const activeMonth = document.getElementById("monthFilter")?.value || "2026-12";
+      const monthItems = activeMonth === "ALL"
+        ? appState.installments.filter(i => i.month === "2026-12")
+        : appState.installments.filter(i => i.month === activeMonth);
+      const monthDebt = monthItems.reduce((s, i) => s + Number(i.amount), 0);
+      const ratio = totalIncome > 0 ? (monthDebt / totalIncome) * 100 : 0;
+
+      const dtiBox = document.getElementById("dtiBox");
+      if (ratio > 60) {
+        dtiBox.className = "p-4 rounded-xl border bg-rose-50 border-rose-300 text-rose-900 text-xs space-y-1";
+        dtiBox.innerHTML = `
+          <p class="font-extrabold text-sm">⚠️ Peringatan Rasio Utang: ${ratio.toFixed(1)}% (Melebihi Batas Aman 60%)</p>
+          <p>Total cicilan periode ini (${formatRp(monthDebt)}) memakan lebih dari 60% pemasukan (${formatRp(totalIncome)}). Hindari mengambil pinjaman baru sampai rasio turun di bawah 60%.</p>
+        `;
+      } else {
+        dtiBox.className = "p-4 rounded-xl border bg-emerald-50 border-emerald-300 text-emerald-900 text-xs space-y-1";
+        dtiBox.innerHTML = `
+          <p class="font-extrabold text-sm">✅ Rasio Utang Terkendali: ${ratio.toFixed(1)}% (Di Bawah Batas 60%)</p>
+          <p>Cicilan periode ini (${formatRp(monthDebt)}) masih dalam batas aman dari total pemasukan (${formatRp(totalIncome)}).</p>
+        `;
+      }
+
+      // 50/30/20 Savings View
+      document.getElementById("savingIncomeTotalBadge").textContent = `Total Pemasukan: ${formatRp(totalIncome)}`;
+      document.getElementById("allocNeeds").textContent = formatRp(Math.round(totalIncome * 0.5));
+      document.getElementById("allocInvest").textContent = formatRp(Math.round(totalIncome * 0.3));
+      document.getElementById("allocLifestyle").textContent = formatRp(Math.round(totalIncome * 0.2));
+
+      const totalSaved = appState.savingLogs.reduce((s, x) => s + Number(x.amount), 0);
+      document.getElementById("totalSavedAmount").textContent = formatRp(totalSaved);
+
+      const logsContainer = document.getElementById("savingLogsList");
+      logsContainer.innerHTML = appState.savingLogs.length === 0
+        ? `<p class="text-xs text-slate-400">Belum ada catatan setoran tabungan.</p>`
+        : appState.savingLogs.map(log => `
+          <div class="flex items-center justify-between p-2.5 rounded-xl bg-white border border-slate-200 text-xs">
+            <div>
+              <span class="font-bold text-slate-800">${log.note}</span>
+              <span class="text-[11px] text-slate-400 ml-1.5">(${log.date})</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-emerald-700">+${formatRp(log.amount)}</span>
+              <button onclick="removeSavingLog('${log.id}')" class="text-rose-600 font-bold px-1.5">×</button>
+            </div>
+          </div>
+        `).join("");
+    }
+
+    window.addSavingLog = () => {
+      const note = prompt("Keterangan tabungan (contoh: Sisih Gaji Tgl 25):");
+      if (!note) return;
+      const amount = Number(prompt("Nominal ditabung (Rp):"));
+      if (!amount || amount <= 0) return;
+      const date = new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
+      appState.savingLogs.unshift({ id: "sav-" + Date.now(), note, amount, date });
+      renderAll();
+      persistToCloud();
+    };
+
+    window.removeSavingLog = (id) => {
+      appState.savingLogs = appState.savingLogs.filter(x => x.id !== id);
+      renderAll();
+      persistToCloud();
+    };
+
+    window.switchMainTab = (tab) => {
+      ["angsuran", "pemasukan", "menabung"].forEach(name => {
+        const view = document.getElementById(`view-${name}`);
+        const nav = document.getElementById(`nav-${name}`);
+        if (name === tab) {
+          view.classList.remove("hidden");
+          nav.className = "py-2 text-xs sm:text-sm font-bold rounded-lg bg-white text-emerald-700 shadow-sm transition";
+        } else {
+          view.classList.add("hidden");
+          nav.className = "py-2 text-xs sm:text-sm font-bold rounded-lg text-slate-600 hover:text-slate-900 transition";
+        }
+      });
+    };
+
+    function renderAll() {
+      renderInstallmentTable();
+      renderIncomeAndSavings();
+    }
+  </script>
+</body>
+</html>
